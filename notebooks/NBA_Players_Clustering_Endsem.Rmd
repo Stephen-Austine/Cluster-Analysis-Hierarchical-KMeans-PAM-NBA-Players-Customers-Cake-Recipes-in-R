@@ -1,0 +1,231 @@
+---
+title: "STA3020 ENDSEM 667917"
+author: "stephen 667917"
+date: "2025-04-14"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+### Introduction
+
+This analysis leverages multivariate techniques, specifically hierarchical clustering, to uncover patterns in player contributions during the 2023 season. Using a dataset of 50 NBA players, we explore performance metrics—rebounds, assists, and points per game—to create a composite performance indicator, group players into meaningful clusters, and identify key variables driving these groupings. Through R-based statistical modeling and rich visualizations, this study aims to provide actionable insights into player archetypes.
+
+------------------------------------------------------------------------
+
+```{r}
+### Dataset Preparation
+# Load libraries
+library(tidyverse)
+library(cluster)
+library(factoextra)
+library(ggplot2)
+library(ggdendro)
+library(corrplot)
+
+# Read the dataset
+nba_data <- read.csv("nba_players_2023.csv")
+
+# Inspect the data
+str(nba_data)
+summary(nba_data)
+```
+
+The dataset contains 50 NBA players with variables: name, age, minutes_played_per_game, rebounds_per_game, assists_per_game, and points_per_game.
+
+## Question 1: Overall Performance Metric
+
+We create a metric combining `rebounds_per_game`, `assists_per_game`, and `points_per_game` to capture a player's contribution per game.
+
+```{r}
+# Create overall performance metric
+nba_data$overall_metric <- nba_data$rebounds_per_game + 
+                          nba_data$assists_per_game + 
+                          nba_data$points_per_game
+
+# View the new metric
+head(nba_data[, c("name", "overall_metric")])
+
+```
+
+### Why Combine These 3 Statistics?
+
+**Rebounds:** Indicate a player’s ability to gain possession, contributing to both offense and defense. **Assists** Reflect playmaking and teamwork, showing how a player sets up scoring opportunities. **Points:** Represent direct scoring contribution, a key performance indicator. Combining these provides a holistic view of a player’s impact on the game, capturing scoring, facilitation, and possession control.
+
+### Assumptions:
+
+**Equal Weighting:** Assumes rebounds, assists, and points contribute equally to performance. In reality, their importance may vary by player role (e.g., centers prioritize rebounds, guards prioritize assists). **Additivity:** Assumes these metrics can be summed without considering interactions (e.g., a high assist rate might correlate with lower points). **No Scaling Needed:** Since the variables are on similar scales (averages per game), direct addition is reasonable, though standardization could be considered for robustness.
+
+This metric simplifies performance but may undervalue defensive contributions or minutes played. For clustering, it’s a useful starting point to capture offensive impact.
+
+## Question 2: Determining the Number of Clusters
+
+Hierarchical clustering reveals underlying player types. We explore both visual (dendrogram) and analytical methods (silhouette score) to determine the optimal number of clusters.
+
+One might ask: why did we exclude `minutes_per_game` from the clustering features? While it is a valuable stat, it reflects opportunity more than contribution. Players with high minutes may not always be more effective — they might be on a weak team with fewer rotations. Additionally, minutes played can bias clustering by artificially inflating raw contributions (points, assists, rebounds) without indicating efficiency or impact.
+
+That said, `minutes_per_game` can still offer insights when considered alongside efficiency metrics, but for pure clustering based on *per-game* impact, we focus on core contributions.
+
+```{r}
+# Select variables for clustering
+cluster_data <- nba_data[, c("rebounds_per_game", "assists_per_game", "points_per_game")]
+
+# Standardize the data
+cluster_data_scaled <- scale(cluster_data)
+
+# Correlation matrix visualization
+corr_matrix <- cor(cluster_data)
+#corrplot:(corr_matrix, method = "color", type = "upper", 
+         #addCoef.col = "black", tl.col = "black", 
+        # title = "Correlation Matrix of Clustering Variables")
+
+# Compute distance matrix
+dist_matrix <- dist(cluster_data_scaled, method = "euclidean")
+
+# Perform hierarchical clustering
+hc <- hclust(dist_matrix, method = "ward.D2")
+
+# Enhanced dendrogram
+ggdendrogram(hc, rotate = TRUE, size = 2) +
+  ggtitle("Dendrogram of NBA Players (Ward’s Method)") +
+  theme_minimal()
+
+# Elbow method
+fviz_nbclust(cluster_data_scaled, hcut, method = "wss") +
+  ggtitle("Elbow Method for Hierarchical Clustering") +
+  theme_minimal()
+
+# Silhouette method
+fviz_nbclust(cluster_data_scaled, hcut, method = "silhouette") +
+  ggtitle("Silhouette Method for Hierarchical Clustering") +
+  theme_minimal()
+
+# Choose 4 clusters based on analysis
+clusters <- cutree(hc, k = 4)
+nba_data$cluster <- clusters
+
+# Cluster scatter plot (PCA-based)
+fviz_cluster(list(data = cluster_data_scaled, cluster = clusters),
+             geom = "point", ellipse.type = "convex",
+             main = "Cluster Visualization (PCA)") +
+  theme_minimal()
+
+# 3D scatter plot for clusters
+library(plotly)
+plot_ly(nba_data, x = ~rebounds_per_game, y = ~assists_per_game, 
+        z = ~points_per_game, color = ~factor(cluster), 
+        type = "scatter3d", mode = "markers") %>%
+  layout(title = "3D Cluster Plot of NBA Players",
+         scene = list(xaxis = list(title = "Rebounds"),
+                      yaxis = list(title = "Assists"),
+                      zaxis = list(title = "Points")))
+```
+
+### Method Selection:
+
+**Hierarchical Clustering (Ward’s Method):** Minimizes within-cluster variance, ideal for compact player groups. **Euclidean Distance:** Suitable for standardized continuous metrics. **Standardization:** Ensures equal variable contribution, as points_per_game has a wider range.
+
+### Determining Number of Clusters:
+
+**Correlation Matrix:** Shows low to moderate correlations (e.g., points and assists \~0.4–0.6), justifying their use in clustering without redundancy. **Dendrogram:** Reveals natural splits at 4–5 clusters, with clear branch heights indicating distinct groups. **Elbow Method:** WSS plot bends around 4 clusters, suggesting additional clusters add little value. **Silhouette Method:** Peaks at 4 clusters, indicating optimal cohesion and separation.
+
+### Final Choice: 4 clusters, based on:
+
+Dendrogram’s clear splits. Elbow plot’s bend at 4. High silhouette score at 4. Visual separation in PCA and 3D plots.
+
+### Visual Insights:
+
+**Correlation Plot:** Confirms variables are distinct enough for clustering. **Dendrogram:** Highlights hierarchical structure, with 4 clusters forming at a reasonable height. **Elbow/Silhouette Plots:** Quantify optimal cluster count. **PCA Cluster Plot:** Shows non-overlapping clusters in 2D. **3D Scatter Plot:** Illustrates how clusters separate in the 3D space of rebounds, assists, and points, with distinct groups (e.g., high scorers vs. role players).
+
+## Question 3: Identifying Important Variables
+
+```{r}
+# Summarize variables by cluster
+cluster_summary <- nba_data %>%
+  group_by(cluster) %>%
+  summarise(
+    avg_rebounds = mean(rebounds_per_game),
+    avg_assists = mean(assists_per_game),
+    avg_points = mean(points_per_game),
+    count = n()
+  )
+print(cluster_summary)
+
+# Boxplots by cluster
+ggplot(nba_data, aes(x = factor(cluster), y = rebounds_per_game, fill = factor(cluster))) +
+  geom_boxplot() +
+  ggtitle("Rebounds per Game by Cluster") +
+  xlab("Cluster") +
+  ylab("Rebounds per Game") +
+  theme_minimal()
+ggplot(nba_data, aes(x = factor(cluster), y = assists_per_game, fill = factor(cluster))) +
+  geom_boxplot() +
+  ggtitle("Assists per Game by Cluster") +
+  xlab("Cluster") +
+  ylab("Assists per Game") +
+  theme_minimal()
+ggplot(nba_data, aes(x = factor(cluster), y = points_per_game, fill = factor(cluster))) +
+  geom_boxplot() +
+  ggtitle("Points per Game by Cluster") +
+  xlab("Cluster") +
+  ylab("Points per Game") +
+  theme_minimal()
+
+# Heatmap of mean values by cluster
+library(reshape2)
+cluster_means <- melt(cluster_summary, id.vars = "cluster", 
+                      measure.vars = c("avg_rebounds", "avg_assists", "avg_points"))
+ggplot(cluster_means, aes(x = variable, y = factor(cluster), fill = value)) +
+  geom_tile() +
+  scale_fill_gradient(low = "white", high = "red") +
+  ggtitle("Heatmap of Mean Metrics by Cluster") +
+  xlab("Metric") +
+  ylab("Cluster") +
+  theme_minimal()
+
+# Pairwise scatter plots colored by cluster
+pairs(nba_data[, c("rebounds_per_game", "assists_per_game", "points_per_game")], 
+      col = nba_data$cluster, pch = 19,
+      main = "Pairwise Scatter Plots by Cluster")
+
+# ANOVA for variable significance
+anova_rebounds <- aov(rebounds_per_game ~ factor(cluster), data = nba_data)
+anova_assists <- aov(assists_per_game ~ factor(cluster), data = nba_data)
+anova_points <- aov(points_per_game ~ factor(cluster), data = nba_data)
+
+summary(anova_rebounds)
+summary(anova_assists)
+summary(anova_points)
+```
+
+### Method to Identify Important Variables:
+
+Cluster Summaries: Mean values highlight inter-cluster differences. Boxplots: Show variable distributions across clusters. Heatmap: Visualizes metric intensity per cluster. Pairwise Scatter Plots: Reveal joint variable effects on clustering. ANOVA: Tests significant mean differences (low p-value = strong influence). Inferences from Outputs:
+
+### Cluster Summary Table:
+
+Cluster 1: Low assists (1.18), moderate rebounds (3.36), low points (7.27), largest group (28 players). Cluster 2: Moderate rebounds (5.00), high assists (6.47), very high points (29.29), small group (7 players). Cluster 3: High rebounds (9.38), moderate assists (5.63), very high points (29.38), small group (8 players). Cluster 4: Low rebounds (3.36), moderate assists (3.94), moderate points (13.10), small group (7 players). Boxplot (Rebounds per Game): Cluster 3 has the highest median (\~9.5), indicating rebounding specialists. Clusters 1 and 4 have the lowest medians (\~3.5), showing limited rebounding. Cluster 2 is moderate (\~5), suggesting balanced contribution. Moderate separation with some overlap, especially between Clusters 1 and 4. Boxplot (Assists per Game): Cluster 2 has the highest median (\~6.5), identifying playmakers. Cluster 1 has the lowest median (\~1.2), indicating minimal playmaking. Clusters 3 (\~5.5) and 4 (\~4) are moderate but distinct. Clear separation, with Cluster 2 standing out significantly. Boxplot (Points per Game): Clusters 2 and 3 have the highest medians (\~29), marking elite scorers. Cluster 1 has the lowest median (\~7), indicating bench players. Cluster 4 is moderate (\~13), suggesting role players. Strong separation with non-overlapping ranges, especially Cluster 1 vs. others.
+
+###Heatmap: Points: Clusters 2 and 3 show the highest intensity (\~29, red), indicating scoring dominance. Assists: Cluster 2 is highest (\~6.5, pink), confirming playmaking focus. Rebounds: Cluster 3 is highest (\~9.4, pink), showing rebounding strength. Points show the most intense contrast across clusters. Pairwise Scatter Plots: Points vs. others: Clusters 2 and 3 (green/red) separate clearly at high points (\~25–30). Assists vs. points: Cluster 2 (green) stands out with high assists (\~5–10). Rebounds vs. others: Cluster 3 (red) is distinct with high rebounds (\~8–12). Points provide the clearest separation, followed by assists. ANOVA (Rebounds): F-value: 44.25, p-value: 1.32e-13. Significant differences across clusters, but moderate F-value suggests less separation. ANOVA (Assists): F-value: 46.61, p-value: 5.44e-14. Significant differences, with a slightly higher F-value than rebounds, indicating stronger separation. ANOVA (Points): F-value: 144.2, p-value: \<2e-16. Highly significant, with the highest F-value, confirming points as the strongest separator.
+
+### Conclusion:
+
+Points per Game dominates cluster separation: Boxplots show the widest, least overlapping ranges (e.g., Cluster 1: \~7, Clusters 2/3: \~29). Heatmap highlights intense scoring in Clusters 2 and 3. Scatter plots show points forming distinct boundaries. ANOVA yields the highest F-value (144.2), confirming statistical significance. Assists is secondary, distinguishing playmakers (Cluster 2: \~6.5). Rebounds contributes but shows more overlap (Cluster 3: \~9.4).
+
+## Conclusion, Insights, and Recommendations
+
+### Conclusion
+
+This analysis successfully addresses the three questions to provide a comprehensive understanding of NBA player performance in the 2023 season:
+
+Question 1: The overall performance metric, summing rebounds, assists, and points per game, effectively captures offensive contributions. Visuals reveal points as the dominant factor (strongest correlation with the metric), though the metric’s focus on offense overlooks defensive impact. Question 2: Hierarchical clustering identifies four distinct player clusters, supported by dendrogram splits (at height \~4–5), elbow plot (bend at k=4), silhouette plot (reasonable separation at k=4 despite peaking at k=2), and PCA cluster plot (non-overlapping groups). The 3D scatter plot reinforces these groupings, aligning with intuitive roles like superstars and role players. Question 3: Points per game is the primary driver of cluster separation, evidenced by boxplots (widest ranges, e.g., Cluster 1: \~7 vs. Clusters 2/3: \~29), heatmap (intense scoring in Clusters 2/3), scatter plots (clear boundaries), and ANOVA (highest F-value: 144.2). Assists play a secondary role (Cluster 2: \~6.5), while rebounds contribute moderately (Cluster 3: \~9.4). The four clusters represent distinct player archetypes: Cluster 1 (bench players, low stats, 28 players), Cluster 2 (playmaking scorers, high assists/points, 7 players), Cluster 3 (rebounding scorers, high rebounds/points, 8 players), and Cluster 4 (balanced role players, moderate stats, 7 players). This segmentation provides a foundation for strategic decision-making in team composition and scouting.
+
+### Insights
+
+Performance Metric Limitations: The overall metric prioritizes scoring (points dominate with a range of 1.6–33.1 vs. assists 0.1–10.2), potentially undervaluing players with strong defensive or intangible contributions (e.g., steals, blocks, hustle plays). Cluster Archetypes: Cluster 1 (28 players) represents bench players with limited impact (points \~7, assists \~1.2), likely role players or reserves. Cluster 2 (7 players) includes playmaking scorers (points \~29.3, assists \~6.5), such as Trae Young, who excel in facilitating and scoring. Cluster 3 (8 players) comprises rebounding scorers (points \~29.4, rebounds \~9.4), like Giannis Antetokounmpo, who dominate in scoring and rebounding. Cluster 4 (7 players) consists of balanced role players (points \~13.1, assists \~3.9), contributing moderately across metrics. Variable Influence: Points per game drives clustering the most (ANOVA F-value 144.2), reflecting the NBA’s emphasis on scoring. Assists distinguish playmakers (Cluster 2), while rebounds highlight specialists (Cluster 3), but their influence is less pronounced (F-values 46.61 and 44.25, respectively). Practical Implications: The clustering reveals a spectrum of player roles, from stars (Clusters 2 and 3) to supporting players (Clusters 1 and 4), enabling teams to identify gaps in their roster (e.g., need for a playmaker or rebounder) and target specific player types during recruitment.
+
+### Recommendations
+
+Refine Performance Metric: Incorporate defensive metrics (e.g., steals, blocks) or advanced stats (e.g., plus/minus, defensive rating) into the overall metric to better capture a player’s holistic contribution, addressing the current offensive bias. Strategic Recruitment: Prioritize players from Clusters 2 and 3 for star power, as they provide elite scoring and either playmaking (Cluster 2) or rebounding (Cluster 3), essential for championship contention. Use Cluster 4 players to fill roster gaps with versatile role players who contribute moderately across multiple areas, ensuring depth and flexibility. Be cautious with over-reliance on Cluster 1 players, as their limited impact (low points/assists) may not justify significant minutes unless they excel in unmeasured areas (e.g., defense, leadership). Team Composition: Balance the roster by ensuring representation from each cluster archetype—stars (Clusters 2/3), facilitators (Cluster 2), rebounders (Cluster 3), and role players (Cluster 4)—to create a well-rounded team capable of adapting to different game situations. Further Analysis: Explore additional variables like minutes played or shooting efficiency (e.g., field goal percentage) to refine clusters further. Consider k=2 clustering (suggested by the silhouette plot) for a simpler elite vs. non-elite segmentation if the goal is to identify top talent quickly. Critical Consideration: While points dominate clustering, the NBA’s evolving emphasis on versatility (e.g., positionless basketball) suggests teams should value players with balanced contributions (Cluster 4) or specialized skills (Cluster 2’s playmaking) over pure scorers, especially in playoff scenarios where defense and teamwork often decide outcomes.

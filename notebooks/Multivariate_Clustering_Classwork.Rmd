@@ -1,0 +1,200 @@
+---
+title: "multivariate_clustering"
+author: "Stephen"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+## Introduction to Clustering
+
+Clustering is an **unsupervised learning** technique used in exploratory data analysis 
+to group similar observations based on their features.  
+In this report, we will apply clustering techniques to the `all.mammals.milk.1956` dataset 
+to identify patterns in the composition of mammalian milk.
+
+# Loading the data set 
+```{r}
+library(cluster.datasets)
+
+# Load the dataset
+data("all.mammals.milk.1956")
+milk_data <- all.mammals.milk.1956
+# View the first few rows
+head(milk_data)
+
+# Check structure and summary
+str(milk_data)
+
+```
+
+## Why this dataset
+# Why This Dataset?
+# 
+# 1. Small and Manageable:
+#    - The dataset contains 25 observations (different animals).
+#    - It includes 6 variables (milk composition: water, protein, fat, lactose, and ash).
+#    - Ideal for a classroom setting due to its simplicity.
+# 
+# 2. Intuitive and Relatable:
+#    - Most students can relate to different animals and their milk composition.
+#    - Easier to understand why certain animals cluster together.
+# 
+# 3. Good for Various Clustering Methods:
+#    - Can be used to demonstrate hierarchical clustering, k-means clustering, and model-based clustering.
+# 
+# 4. Clear Grouping:
+#    - Animals with similar milk composition should naturally cluster together.
+#    - Provides a clear and interpretable clustering result.
+
+
+## 2. Data Preprocessing
+
+```{r preprocess-data}
+# Remove non-numeric columns if any
+milk_data <- milk_data %>% select_if(is.numeric)
+
+# Standardize the data
+milk_data_scaled <- scale(milk_data)
+
+# Check for missing values
+sum(is.na(milk_data_scaled))
+```
+
+## 3. Distance Calculation
+
+```{r distance-matrix}
+
+# Load the package
+library(factoextra)
+
+# Compute Euclidean distance matrix
+dist_matrix <- dist(milk_data_scaled, method = "euclidean"); dist_matrix
+
+# Visualize distance matrix
+fviz_dist(dist_matrix)
+```
+# Interpretation of Distance Calculation Results
+# 
+# 1. The numerical distance matrix shows the pairwise Euclidean distances between observations.
+#    - Larger values indicate more dissimilar observations.
+#    - Smaller values suggest that observations are more similar.
+#
+# 2. The heatmap visualization of the distance matrix:
+#    - **Red regions** represent observations that are close together (low distances).
+#    - **Blue regions** indicate observations that are far apart (high distances).
+#    - The diagonal is always zero because the distance between an observation and itself is zero.
+#
+# 3. Observations with high similarity:
+#    - Some clusters of light red regions suggest groups of mammals with similar milk compositions.
+# 
+# 4. Observations with high dissimilarity:
+#    - Dark blue patches indicate that certain mammals have very different milk compositions.
+#
+# 5. Next Steps:
+#    - Based on these distances, we can proceed with clustering (e.g., k-means or hierarchical) to group similar mammals together.
+#    - The heatmap suggests the presence of distinct groups, which justifies clustering analysis.
+
+
+## 4. K-Means Clustering
+
+```{r kmeans-clustering}
+# Determine optimal number of clusters using Elbow Method
+fviz_nbclust(milk_data_scaled, kmeans, method = "wss")
+
+# Apply k-means with optimal k (assume k=3)
+kmeans_result <- kmeans(milk_data_scaled, centers = 3, nstart = 25)
+
+# Add cluster labels to dataset
+milk_data$Cluster <- as.factor(kmeans_result$cluster)
+
+# Visualize Clusters
+fviz_cluster(kmeans_result, data = milk_data_scaled)
+```
+# Interpretation of K-Means Clustering Results
+# 
+# 1. **Elbow Method Plot (Optimal k Selection)**
+#    - The plot shows the total within-cluster sum of squares (WCSS) as a function of the number of clusters.
+#    - A clear **"elbow"** is visible around k = 3, suggesting that 3 clusters is an optimal choice.
+#    - Beyond k = 3, the reduction in WCSS is marginal, meaning additional clusters do not significantly improve clustering quality.
+#
+# 2. **Cluster Plot (Cluster Visualization)**
+#    - The plot shows the data projected onto two principal component (PC) dimensions.
+#    - Three distinct clusters are visible:
+#      - **Red Cluster (Cluster 1)**: Contains most data points, forming a tight group.
+#      - **Blue Cluster (Cluster 3)**: A separate group with distinct characteristics.
+#      - **Green Cluster (Cluster 2)**: Includes only two observations (24 and 25), suggesting they are significantly different from the rest.
+#
+# 3. **Observations**
+#    - The presence of a small green cluster (Cluster 2) suggests that some mammals have very distinct milk composition.
+#    - The main two clusters (Red & Blue) show a meaningful separation, indicating distinct groups.
+#    - Further analysis can be done to examine the actual variables contributing to these differences.
+#
+# 4. **Next Steps**
+#    - Investigate cluster characteristics by analyzing the mean values of features within each cluster.
+#    - Consider using **hierarchical clustering** to confirm the k-means results.
+#    - If the small green cluster seems like an outlier group, alternative clustering methods (e.g., DBSCAN) could be explored.
+
+
+## 5. Hierarchical Clustering
+
+```{r hierarchical-clustering}
+# Perform hierarchical clustering using Ward's method
+hc <- hclust(dist_matrix, method = "ward.D2")
+
+# Plot dendrogram
+plot(hc, main = "Dendrogram of Mammal Milk Clusters", xlab = "", sub = "")
+```
+# Interpretation of Hierarchical Clustering Results
+# 
+# 1. **Dendrogram Overview**
+#    - The dendrogram visualizes the hierarchical clustering of mammalian milk composition.
+#    - The y-axis represents the **height (linkage distance)**, indicating how far apart clusters are merged.
+#    - Lower merges indicate more similar observations, while higher merges represent greater dissimilarity.
+#
+# 2. **Key Observations**
+#    - Two major branches emerge, suggesting the presence of **two primary clusters**.
+#    - Some data points (e.g., 24 & 25) merge at a **very high height**, indicating they are significantly different from the rest.
+#    - Groups of closely linked numbers at the bottom suggest that these observations have highly similar milk compositions.
+#
+# 3. **Comparison with K-Means Clustering**
+#    - The dendrogram generally supports the **three-cluster structure** seen in k-means.
+#    - The green cluster (24 & 25 in k-means) is confirmed as an **outlier group** in hierarchical clustering.
+#    - The red and blue clusters from k-means also show meaningful separation in the dendrogram.
+
+
+
+## 6. Cluster Evaluation
+
+```{r cluster-evaluation}
+# Load the package
+library(cluster)
+
+# Compute silhouette score
+silhouette_score <- silhouette(kmeans_result$cluster, dist_matrix)
+
+# Visualize silhouette scores
+fviz_silhouette(silhouette_score)
+```
+# Interpretation of Cluster Evaluation Results
+#
+# 1. **Silhouette Scores Overview**
+#    - The **average silhouette width is 0.47**, indicating a moderate clustering structure.
+#    - A silhouette score closer to **1** suggests well-separated clusters, while closer to **0** means overlapping clusters.
+#    - Cluster 2 has the **highest silhouette width (0.72)**, meaning it is well-defined.
+#    - Cluster 3 has the **lowest silhouette width (0.29)**, suggesting it may contain some points that are not well-separated.
+#
+# 2. **Cluster Size Analysis**
+#    - Cluster 1: 14 observations (moderate separation, silhouette width = 0.55).
+#    - Cluster 2: 2 observations (high separation, silhouette width = 0.72).
+#    - Cluster 3: 9 observations (weak separation, silhouette width = 0.29).
+#
+# 3. **Silhouette Plot Interpretation**
+#    - The **green bars (Cluster 2) are the tallest**, meaning Cluster 2 is the most distinct.
+#    - The **blue bars (Cluster 3) show lower silhouette widths**, indicating possible overlap or weak separation.
+#    - Some **blue bars near 0 or negative values** suggest certain points may be misclassified.
+
+
+## Conclusion
+
+Clustering allows us to identify natural groupings in the `all.mammals.milk.1956` dataset. Using **k-means and hierarchical clustering**, we observed patterns in milk composition across different mammals. The **silhouette score** helped validate the clustering quality.
+```
